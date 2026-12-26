@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"home/internal/domain/backup"
 	"home/internal/domain/book"
 	"home/internal/domain/image"
 	"home/internal/domain/video"
+	"home/internal/hvapi"
 	"home/internal/jenkins"
 	"home/internal/network"
 	"home/internal/server"
@@ -13,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strings"
 )
 
 func main() {
@@ -39,7 +42,22 @@ func main() {
 		fmt.Printf("--- Debug: HVモードに入りました (command: %s) ---\n", command)
 		if command == "video" {
 			fmt.Printf("--- INFO: 'home hv video' コマンドが検出されました。api呼び出し処理を開始します。 ---\n")
-			video.SyncVideosToAPI()
+			reader := bufio.NewReader(os.Stdin)
+			fmt.Print("ユーザー名: ")
+			username, err := reader.ReadString('\n')
+			if err != nil {
+				log.Fatalf("ユーザー名の読み取りに失敗しました: %v", err)
+			}
+			fmt.Print("パスワード: ")
+			password, err := reader.ReadString('\n')
+			if err != nil {
+				log.Fatalf("パスワードの読み取りに失敗しました: %v", err)
+			}
+			token, err := hvapi.Login("https://api.hms.home.arpa", strings.TrimSpace(username), strings.TrimSpace(password))
+			if err != nil {
+				log.Fatalf("APIログインに失敗しました: %v", err)
+			}
+			video.SyncVideosToAPI(token)
 			return
 		}
 

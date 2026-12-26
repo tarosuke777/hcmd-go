@@ -19,6 +19,71 @@ type MaxTimestampResponse struct {
 	MaxCreatedAt string `json:"max_created_at"`
 }
 
+type LoginResponse struct {
+	AccessToken string `json:"accessToken"`
+}
+
+// Login authenticates against the HMS API and returns an access token.
+func Login(baseURL, username, password string) (string, error) {
+	body, err := json.Marshal(struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}{username, password})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequest(http.MethodPost, baseURL+"/api/auth/login", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := newHTTPClient(10 * time.Second).Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("login failed: %s, Details: %s", resp.Status, string(bodyBytes))
+	}
+	var result LoginResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", err
+	}
+	if result.AccessToken == "" {
+		return "", fmt.Errorf("login response did not contain an access token")
+	}
+	return result.AccessToken, nil
+}
+
+// FetchMaxFileCreatedAt obtains the newest game video file timestamp.
+func FetchMaxFileCreatedAt(url, token string) (time.Time, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := newHTTPClient(5 * time.Second).Do(req)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return time.Time{}, fmt.Errorf("API error: %s, Details: %s", resp.Status, string(bodyBytes))
+	}
+	var result struct {
+		FileCreatedAt *time.Time `json:"fileCreatedAt"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return time.Time{}, err
+	}
+	if result.FileCreatedAt == nil {
+		return time.Unix(0, 0), nil
+	}
+	return *result.FileCreatedAt, nil
+}
+
 func newHTTPClient(timeout time.Duration) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
@@ -56,6 +121,11 @@ func FetchMaxTimestamp(url string) (time.Time, error) {
 
 // SendToAPI は任意の構造体データをJSONとして指定されたURLにPOSTします (ジェネリクス使用)
 func SendToAPI[T any](url string, data T) error {
+	return SendToAPIWithToken(url, data, "")
+}
+
+// SendToAPIWithToken posts JSON to an API, optionally using bearer auth.
+func SendToAPIWithToken[T any](url string, data T, token string) error {
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		return err
@@ -66,6 +136,9 @@ func SendToAPI[T any](url string, data T) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 
 	client := newHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)

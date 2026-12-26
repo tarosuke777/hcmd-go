@@ -10,7 +10,7 @@ type APITime time.Time
 
 // MarshalJSON で API が求める形式に自動変換されるようにします
 func (t APITime) MarshalJSON() ([]byte, error) {
-	stamp := fmt.Sprintf("\"%s\"", time.Time(t).Format(timeLayout))
+	stamp := fmt.Sprintf("\"%s\"", time.Time(t).Format(time.RFC3339))
 	return []byte(stamp), nil
 }
 
